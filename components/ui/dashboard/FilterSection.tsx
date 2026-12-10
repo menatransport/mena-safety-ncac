@@ -133,7 +133,7 @@ export const FilterSection = ({
                 onChange={(e) => setSelectedYear(parseInt(e.target.value))}
                 className={`w-full px-3 py-2 md:px-4 text-sm md:text-base border rounded-lg focus:ring-2 focus:border-transparent ${selectClass}`}
               >
-                {[2025, 2026].map(year => (
+                {Array.from({ length: new Date().getFullYear() - 2025 + 1 }, (_, i) => 2025 + i).map(year => (
                   <option key={year} value={year}>
                     {year}
                   </option>

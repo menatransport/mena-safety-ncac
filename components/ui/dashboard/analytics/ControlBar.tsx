@@ -19,11 +19,13 @@ const iso = (d: Date) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
 
-export type PresetId = 'mtd' | 'last30' | 'qtd' | 'ytd' | 'custom';
+export type PresetId = 'mtd' | 'last30' | 'qtd' | 'ytd' | 'lastyear' | 'custom';
+
+/** ปีแรกที่ระบบมีข้อมูลจริง (1 ม.ค. 2569 · ดู SYSTEM_GO_LIVE ฝั่ง backend) */
+const GO_LIVE_YEAR = 2026;
 
 /**
- * ไม่มี preset "ปีที่แล้ว" โดยตั้งใจ — ระบบเริ่มบันทึกข้อมูลจริงตั้งแต่ 1 ม.ค. 2569
- * ยังไม่มีปีก่อนหน้าที่มีข้อมูลใช้งานจริงให้เลือกดู (ดู SYSTEM_GO_LIVE ฝั่ง backend)
+ * preset "ปีที่แล้ว" โชว์เฉพาะเมื่อปีก่อนหน้ามีข้อมูลจริงแล้ว (ตั้งแต่ปี 2570 เป็นต้นไป)
  */
 export const buildPreset = (id: PresetId, today = new Date()): { startDate: string; endDate: string } | null => {
   const y = today.getFullYear();
@@ -40,6 +42,8 @@ export const buildPreset = (id: PresetId, today = new Date()): { startDate: stri
       return { startDate: iso(new Date(y, Math.floor(m / 3) * 3, 1)), endDate: iso(today) };
     case 'ytd':
       return { startDate: iso(new Date(y, 0, 1)), endDate: iso(today) };
+    case 'lastyear':
+      return { startDate: iso(new Date(y - 1, 0, 1)), endDate: iso(new Date(y - 1, 11, 31)) };
     default:
       return null;
   }
@@ -50,6 +54,7 @@ const PRESETS: { id: PresetId; label: string }[] = [
   { id: 'last30', label: '30 วันล่าสุด' },
   { id: 'qtd', label: 'ไตรมาสนี้' },
   { id: 'ytd', label: 'ปีนี้' },
+  ...(new Date().getFullYear() - 1 >= GO_LIVE_YEAR ? [{ id: 'lastyear' as const, label: 'ปีที่แล้ว' }] : []),
 ];
 
 const CASE_TYPES: { value: AnalyticsQuery['caseType']; label: string; hint: string }[] = [
