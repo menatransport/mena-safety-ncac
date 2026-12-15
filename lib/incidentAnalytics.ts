@@ -253,7 +253,8 @@ export interface CaseDrilldownFilter {
   clientName?: string;
   cause?: string;
   priority?: string;
-  casestatus?: string;
+  /** หลายค่าได้ — กลุ่ม Pending รวม Completed Investigate */
+  casestatus?: string | string[];
   weekday?: number;
   hour?: number;
   hourBucket?: string;
@@ -276,7 +277,7 @@ export async function fetchCaseList(
   const priorities = filter.priority ? [filter.priority] : q.priorities;
   priorities.forEach((p) => params.append('priority', p));
 
-  if (filter.casestatus) params.append('casestatus', filter.casestatus);
+  [filter.casestatus ?? []].flat().forEach((v) => params.append('casestatus', v));
   if (filter.siteName) params.set('site_name', filter.siteName);
   if (filter.driverName) params.set('driver_name', filter.driverName);
   if (filter.vehicle) params.set('vehicle', filter.vehicle);

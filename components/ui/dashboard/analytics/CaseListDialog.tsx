@@ -42,7 +42,7 @@ export const useCaseDrilldown = (query: AnalyticsQuery) => {
   };
 };
 
-const CaseListDialog = ({
+export const CaseListDialog = ({
   query,
   title,
   subtitle,

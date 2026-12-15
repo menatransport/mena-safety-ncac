@@ -1,0 +1,68 @@
+/**
+ * Contract ของ /api/analytics/incidents/monthly — สถานะเคสรายเดือน + heatmap ศูนย์ × เดือน
+ * (รวมยอดใน route ของ Next จาก /cases ทีละเดือน ดูเหตุผลใน route.ts)
+ */
+import type { AnalyticsQuery } from './incidentAnalytics';
+
+export const STATUS_KEYS = ['completed', 'pending', 'voided'] as const;
+export type StatusKey = (typeof STATUS_KEYS)[number];
+
+/**
+ * casestatus ในฐานข้อมูล → 3 กลุ่มบนกราฟ (Bew 15 ธ.ค. 2569: Pending / Completed / Voided พอ)
+ * "Completed Investigate" ยังไม่ปิดเคส จึงนับเป็น Pending — ตรงกับ OPEN_STATUSES ฝั่ง API
+ */
+export const statusKey = (raw: string): StatusKey => {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (s === 'completed') return 'completed';
+  if (s === 'voided') return 'voided';
+  return 'pending';
+};
+
+/** ค่า casestatus จริงที่ใช้กรอง drill-down ของแต่ละกลุ่ม */
+export const STATUS_RAW: Record<StatusKey, string[]> = {
+  completed: ['Completed'],
+  pending: ['Pending', 'Completed Investigate', 'In Progress', 'Open'],
+  voided: ['Voided'],
+};
+
+export const STATUS_META: Record<StatusKey, { label: string; color: string; colorDark: string }> = {
+  completed: { label: 'Completed', color: '#a8a29e', colorDark: '#78716c' },
+  pending: { label: 'Pending', color: '#fb923c', colorDark: '#f97316' },
+  voided: { label: 'Voided', color: '#e7e5e4', colorDark: '#44403c' },
+};
+
+export type MonthStatusRow = { key: string; total: number; closed_pct: number } & Record<StatusKey, number>;
+
+export interface SiteMonthRow {
+  site: string;
+  total: number;
+  open: number;
+  months: Record<string, { total: number; open: number }>;
+}
+
+export interface IncidentMonthly {
+  months: MonthStatusRow[];
+  sites: SiteMonthRow[];
+  /** เดือนที่เคสเกิน 500 — ตัวเลขเดือนนั้นนับไม่ครบ */
+  truncated_months: string[];
+}
+
+export async function fetchIncidentMonthly(q: AnalyticsQuery, signal?: AbortSignal): Promise<IncidentMonthly> {
+  const params = new URLSearchParams({ start_date: q.startDate, end_date: q.endDate, case_type: q.caseType });
+  q.siteIds.forEach((id) => params.append('site_id', String(id)));
+  q.priorities.forEach((p) => params.append('priority', p));
+  const res = await fetch(`/api/analytics/incidents/monthly?${params}`, { signal });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error ?? `โหลดข้อมูลรายเดือนไม่สำเร็จ (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+/** ช่วงวันที่ของเดือน `YYYY-MM` ตัดให้อยู่ในช่วงที่เลือก — ใช้กับ drill-down รายเดือน */
+export const monthRange = (key: string, q: AnalyticsQuery) => {
+  const [y, m] = key.split('-').map(Number);
+  const first = `${key}-01`;
+  const last = `${key}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+  return { startDate: first < q.startDate ? q.startDate : first, endDate: last > q.endDate ? q.endDate : last };
+};
