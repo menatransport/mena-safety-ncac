@@ -11,6 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import { RecordFilter, RecordFilterResult, RecordFilterRef } from "./ui/record-filter";
 import { ColumnFilterDropdown, ColumnFilterOption } from "./ui/column-filter-dropdown";
+import { CaseStatCards, expandStatusFilter, isCompletedStatus } from "./ui/case-stat-cards";
 import Swal from "sweetalert2";
 import { documentRole } from "@/lib/documentRole";
 import {
@@ -94,7 +95,7 @@ const EMPTY_COLUMN_FILTERS: ColumnFilters = {
 
 const STATUS_OPTIONS: ColumnFilterOption[] = [
   { value: "Pending", label: "🟡 Pending" },
-  { value: "Completed Investigate", label: "🟢 Completed" },
+  { value: "Completed", label: "🟢 Completed" },
   { value: "Voided", label: "🔴 Voided" },
 ];
 
@@ -141,6 +142,7 @@ export const NCRecordsComponent = () => {
 
   // Pagination / sorting state (server-side now)
   const [page, setPage] = useState(1);
+  const [statsRefreshKey, setStatsRefreshKey] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -359,7 +361,7 @@ export const NCRecordsComponent = () => {
     if (filterCriteria.document_no) params.append("document_no", filterCriteria.document_no);
     if (filterCriteria.vehicle_plate) params.append("vehicle_plate", filterCriteria.vehicle_plate);
 
-    columnFilters.casestatus.forEach((v) => params.append("casestatus", v));
+    expandStatusFilter(columnFilters.casestatus).forEach((v) => params.append("casestatus", v));
     columnFilters.priority.forEach((v) => params.append("priority", v));
     columnFilters.site_id.forEach((v) => params.append("site_id", v));
     columnFilters.department_id.forEach((v) => params.append("department_id", v));
@@ -376,6 +378,9 @@ export const NCRecordsComponent = () => {
     params.append("sort_order", sortOrder);
     return params;
   }, [filterCriteria, columnFilters, sortBy, sortOrder]);
+
+  // การ์ดสรุปนับตามตัวกรองเดียวกับตาราง (CaseStatCards แทนที่ casestatus/หน้าเอง)
+  const statsParams = useMemo(() => buildQueryParams(1, 1), [buildQueryParams]);
 
   const fetchRecords = useCallback(async () => {
     setLoading(true);
@@ -519,6 +524,7 @@ export const NCRecordsComponent = () => {
       case "Pending":
         return "bg-yellow-100 text-yellow-800 border-yellow-200";
       case "Completed":
+      case "Completed Investigate": // ค่าเก่าของเคสที่ปิดไว้ก่อนเปลี่ยนมาบันทึกเป็น "Completed"
         return "bg-green-100 text-green-800 border-green-200";
       default:
         return "bg-gray-100 text-gray-800 border-gray-200";
@@ -645,6 +651,7 @@ export const NCRecordsComponent = () => {
             icon: "success"
           });
           filterRef.current?.triggerSearch();
+          setStatsRefreshKey((k) => k + 1);
         } else {
           Swal.fire({
             title: "ไม่สำเร็จ!",
@@ -840,6 +847,15 @@ export const NCRecordsComponent = () => {
           loading={loading}
           className="mb-6 z-[10] relative"
         />
+
+        {filterReady && <CaseStatCards
+          endpoint="/api/record/nc"
+          baseParams={statsParams}
+          activeStatuses={columnFilters.casestatus}
+          onSelect={handleColumnFilterApply("casestatus")}
+          refreshKey={statsRefreshKey}
+          dark={theme === "Dark"}
+        />}
 
         {/* Records Table */}
         {/* Data Table */}
@@ -1107,7 +1123,12 @@ export const NCRecordsComponent = () => {
                     </tr>
                   ))
                   : records.map((record) => (
-                    <tr key={record.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-gray-100 transition-colors">
+                    <tr
+                      key={record.id}
+                      className={`transition-colors ${isCompletedStatus(record.status)
+                        ? "bg-emerald-50 hover:bg-emerald-100/70 shadow-[inset_4px_0_0_0_#10b981]"
+                        : "odd:bg-white even:bg-slate-50/60 hover:bg-gray-100"}`}
+                    >
                       <td className="border border-gray-200 px-3 py-4 text-xs font-medium text-gray-800">
                         <div className="flex items-center gap-2">
                           <div
@@ -1252,7 +1273,12 @@ export const NCRecordsComponent = () => {
               : records.map((record) => {
                 const priorityInfo = getPriorityIcon(record.priority);
                 return (
-                  <div key={record.id} className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm hover:shadow-md transition-shadow">
+                  <div
+                    key={record.id}
+                    className={`rounded-lg border p-4 shadow-sm hover:shadow-md transition-shadow ${isCompletedStatus(record.status)
+                      ? "bg-emerald-50 border-emerald-200 border-l-4 border-l-emerald-500"
+                      : "bg-white border-gray-200"}`}
+                  >
                     {/* Header */}
                     <div className="flex justify-between items-start mb-3">
                       <div>
