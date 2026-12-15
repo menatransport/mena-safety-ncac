@@ -19,6 +19,13 @@ import {
   findSiteId,
 } from "@/lib/departments";
 import { useUiTheme } from "@/lib/useUiTheme";
+import {
+  FOLLOWUP_OWNER_HEADER,
+  FOLLOWUP_TODO_HEADER,
+  followupOwnerFill,
+  ncFollowup,
+} from "@/lib/caseFollowup";
+import { downloadStyledWorkbook, exportedAtText } from "@/lib/excelExport";
 
 interface NCRecord {
   id: string;
@@ -96,6 +103,28 @@ const PRIORITY_OPTIONS: ColumnFilterOption[] = [
   { value: "Major", label: "🟠 Major" },
   { value: "Crisis", label: "🔴 Crisis" },
 ];
+
+/** ชนิดคอลัมน์ใน Excel (ไม่ระบุ = ข้อความสั้น) */
+const NC_COLUMN_KINDS = {
+  'ปีที่บันทึกเหตุ': 'center',
+  'เดือนที่บันทึกเหตุ': 'center',
+  'วันที่บันทึกเหตุ': 'center',
+  'เวลาที่บันทึกเหตุ': 'center',
+  'วันและเวลา เกิดเหตุ': 'center',
+  'ระดับความรุนแรง': 'center',
+  'สถานะ': 'center',
+  'รถวิ่งงานต่อ': 'center',
+  'รายละเอียด': 'long',
+  'สถานที่เกิดเหตุ': 'long',
+  'ปลายทาง': 'long',
+  'มูลค่าความเสียหายประมาณการ': 'money',
+  'มูลค่าความเสียหายจริง': 'money',
+  'ค่าใช้จ่ายบริษัท': 'money',
+  'ค่าใช้จ่ายพนักงานขับรถ': 'money',
+  'ประกันเคลม': 'money',
+  'ขายต่อ': 'money',
+  'ค่าความเสียหายที่เหลือ': 'money',
+} as const;
 
 const BREAKDOWN_OPTIONS: ColumnFilterOption[] = [
   { value: "วิ่งต่อได้", label: "ได้" },
@@ -670,7 +699,10 @@ export const NCRecordsComponent = () => {
 
       const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
-      const excelData = exportRecords.map(record => {
+      const rawItems: any[] = data.items || [];
+
+      const excelData = exportRecords.map((record, idx) => {
+        const followup = ncFollowup(rawItems[idx]);
         let reportYear = '';
         let reportMonth = '';
         let reportDate = '';
@@ -716,6 +748,8 @@ export const NCRecordsComponent = () => {
           'ประกันเคลม': record.insurance_claim != null ? Number(record.insurance_claim) : null,
           'ขายต่อ': record.product_resellable != null ? Number(record.product_resellable) : null,
           'ค่าความเสียหายที่เหลือ': record.remaining_damage_cost != null ? Number(record.remaining_damage_cost) : null,
+          [FOLLOWUP_OWNER_HEADER]: followup.owner,
+          [FOLLOWUP_TODO_HEADER]: followup.todo,
         };
       });
 
@@ -732,14 +766,6 @@ export const NCRecordsComponent = () => {
         })) || [];
       });
 
-      const XLSX = await import('xlsx');
-
-      const ws = XLSX.utils.json_to_sheet(excelData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'NC Records');
-      const wsProducts = XLSX.utils.json_to_sheet(productSheet);
-      XLSX.utils.book_append_sheet(wb, wsProducts, 'Products');
-
       const now = new Date();
       const dateStr = now.toLocaleDateString('th-TH', {
         year: 'numeric',
@@ -753,8 +779,32 @@ export const NCRecordsComponent = () => {
       }).replace(/:/g, '-');
       const fileName = `NC_${dateStr}_${timeStr}.xlsx`;
 
-      // Download file
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledWorkbook(fileName, [
+        {
+          name: 'NC Records',
+          title: 'รายงานบันทึกเหตุการณ์ NC (Non-Conformance)',
+          subtitle: exportedAtText(excelData.length),
+          rows: excelData,
+          kinds: {
+            ...NC_COLUMN_KINDS,
+            [FOLLOWUP_OWNER_HEADER]: 'text',
+            [FOLLOWUP_TODO_HEADER]: 'wrap',
+          },
+          highlight: [FOLLOWUP_OWNER_HEADER, FOLLOWUP_TODO_HEADER],
+          cellFill: { [FOLLOWUP_OWNER_HEADER]: followupOwnerFill },
+        },
+        {
+          name: 'Products',
+          title: 'รายการสินค้าที่เสียหาย (NC)',
+          subtitle: exportedAtText(productSheet.length),
+          rows: productSheet,
+          kinds: {
+            'จำนวน': 'number',
+            'มูลค่าความเสียหาย (บาท)': 'money',
+            'สถานะรายงาน': 'center',
+          },
+        },
+      ]);
 
       Swal.fire({
         title: "สำเร็จ!",

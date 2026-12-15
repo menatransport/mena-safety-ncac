@@ -22,6 +22,13 @@ import {
 import { useUiTheme } from "@/lib/useUiTheme";
 import { AC_CAUSE_CATEGORY_LABELS } from "@/lib/printDocument";
 import type { acRootCauseItem } from "@/lib/caseReport";
+import {
+  FOLLOWUP_OWNER_HEADER,
+  FOLLOWUP_TODO_HEADER,
+  acFollowup,
+  followupOwnerFill,
+} from "@/lib/caseFollowup";
+import { downloadStyledWorkbook, exportedAtText } from "@/lib/excelExport";
 
 interface ACRecord {
   id: string;
@@ -109,6 +116,29 @@ const BREAKDOWN_OPTIONS: ColumnFilterOption[] = [
   { value: "วิ่งต่อได้", label: "ได้" },
   { value: "ไม่สามารถวิ่งต่อได้", label: "ไม่ได้" },
 ];
+
+/** ชนิดคอลัมน์ใน Excel (ไม่ระบุ = ข้อความสั้น) */
+const AC_COLUMN_KINDS = {
+  'ปีที่บันทึกเหตุ': 'center',
+  'เดือนที่บันทึกเหตุ': 'center',
+  'วันที่บันทึกเหตุ': 'center',
+  'เวลาที่บันทึกเหตุ': 'center',
+  'วันและเวลา เกิดเหตุ': 'center',
+  'ระดับความรุนแรง': 'center',
+  'สถานะ': 'center',
+  'รถวิ่งงานต่อ': 'center',
+  'การตรวจสารเสพติด': 'center',
+  'การตรวจแอลกอฮอล์': 'center',
+  'ความเสียหายของสินค้า': 'center',
+  'ความเสียหายของรถ': 'center',
+  'รายละเอียด': 'long',
+  'สถานที่เกิดเหตุ': 'long',
+  'รายละเอียดความเสียหายของสินค้า': 'long',
+  'รายละเอียดความเสียหายของรถ': 'long',
+  'สาเหตุที่แท้จริง (Root Cause)': 'long',
+  'มูลค่าความเสียหายประมาณการ': 'money',
+  'มูลค่าความเสียหายจริง': 'money',
+} as const;
 
 export const ACRecordsComponent = () => {
   const [records, setRecords] = useState<ACRecord[]>([]);
@@ -660,22 +690,30 @@ export const ACRecordsComponent = () => {
         return;
       }
 
-      // สาเหตุที่แท้จริง (Root Cause) มาจากผลการสอบสวน ไม่ได้มากับ list ของ AC — ถ้าดึงไม่ได้ให้ export ต่อโดยเว้นว่าง
+      // สาเหตุที่แท้จริง (Root Cause) + ใบสอบสวน มาจากผลการสอบสวน ไม่ได้มากับ list ของ AC — ถ้าดึงไม่ได้ให้ export ต่อโดยเว้นว่าง
       let rootCausesByDoc: Record<string, acRootCauseItem[]> = {};
+      let investigationsByDoc: Record<string, any> = {};
+      let investigationsKnown = false;
       const rcResponse = await fetch("/api/investigate/ac/root-causes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ document_nos: exportRecords.map(r => r.id) }),
       }).catch(() => null);
       if (rcResponse?.ok) {
-        rootCausesByDoc = (await rcResponse.json()).root_causes || {};
+        const rcData = await rcResponse.json();
+        rootCausesByDoc = rcData.root_causes || {};
+        investigationsByDoc = rcData.investigations || {};
+        investigationsKnown = true;
       } else {
         sendErrorLog('ACRecords/exportToExcel', `root-causes fetch failed: ${rcResponse?.status ?? 'network'}`);
       }
 
       const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
-      const excelData = exportRecords.map(record => {
+      const rawItems: any[] = data.items || [];
+
+      const excelData = exportRecords.map((record, idx) => {
+        const followup = acFollowup(rawItems[idx], investigationsByDoc[record.id], investigationsKnown);
         let reportYear = '';
         let reportMonth = '';
         let reportDate = '';
@@ -729,15 +767,11 @@ export const ACRecordsComponent = () => {
           'สาเหตุที่แท้จริง (Root Cause)': rootCauses.map(rc => rc.root_cause || '-').join(', '),
           'ประเภทสาเหตุ (5M1E)': rootCauses
             .map(rc => (rc.category && AC_CAUSE_CATEGORY_LABELS[rc.category]) || rc.category || '-')
-            .join(', ')
+            .join(', '),
+          [FOLLOWUP_OWNER_HEADER]: followup.owner,
+          [FOLLOWUP_TODO_HEADER]: followup.todo,
         };
       });
-
-      const XLSX = await import('xlsx');
-
-      const ws = XLSX.utils.json_to_sheet(excelData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'AC Records');
 
       const now = new Date();
       const dateStr = now.toLocaleDateString('th-TH', {
@@ -752,8 +786,21 @@ export const ACRecordsComponent = () => {
       }).replace(/:/g, '-');
       const fileName = `AC_${dateStr}_${timeStr}.xlsx`;
 
-      // Download file
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledWorkbook(fileName, [
+        {
+          name: 'AC Records',
+          title: 'รายงานบันทึกอุบัติเหตุ AC (Accident)',
+          subtitle: exportedAtText(excelData.length),
+          rows: excelData,
+          kinds: {
+            ...AC_COLUMN_KINDS,
+            [FOLLOWUP_OWNER_HEADER]: 'text',
+            [FOLLOWUP_TODO_HEADER]: 'wrap',
+          },
+          highlight: [FOLLOWUP_OWNER_HEADER, FOLLOWUP_TODO_HEADER],
+          cellFill: { [FOLLOWUP_OWNER_HEADER]: followupOwnerFill },
+        },
+      ]);
 
       Swal.fire({
         title: "สำเร็จ!",

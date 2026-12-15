@@ -16,9 +16,10 @@ interface InvestigateListItem {
 /**
  * POST /api/investigate/ac/root-causes
  * body: { document_nos: string[] }
- * คืน root_causes ของหลายเอกสารพร้อมกัน (ใช้ตอน Export Excel)
- * list ของ backend ไม่มี root_causes มาด้วย จึงใช้ list คัดเฉพาะเอกสารที่สอบสวนแล้ว
+ * คืน root_causes + ใบสอบสวนฉบับเต็ม (investigations) ของหลายเอกสารพร้อมกัน (ใช้ตอน Export Excel)
+ * list ของ backend ไม่มีรายละเอียดมาด้วย จึงใช้ list คัดเฉพาะเอกสารที่มีใบสอบสวนแล้ว
  * แล้วค่อยดึงรายละเอียดทีละเอกสาร แทนที่จะยิงทุกเอกสารที่ export
+ * เอกสารที่ไม่อยู่ใน investigations = ยังไม่เริ่มสอบสวน (ใช้คำนวณคอลัมน์ติดตามเคสค้าง)
  */
 export async function POST(request: NextRequest) {
   try {
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
       }
       const page: InvestigateListItem[] = await res.json();
       for (const item of page) {
-        if (wanted.has(item.document_no_ac) && (item.root_cause_count ?? 1) > 0) {
+        if (wanted.has(item.document_no_ac)) {
           targets.push(item.document_no_ac);
         }
       }
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
     }
 
     const rootCauses: Record<string, acRootCauseItem[]> = {};
+    const investigations: Record<string, unknown> = {};
     let cursor = 0;
     const worker = async () => {
       while (cursor < targets.length) {
@@ -56,12 +58,13 @@ export async function POST(request: NextRequest) {
         const items: acRootCauseItem[] = [...(data?.root_causes || [])].sort(
           (a, b) => (a.seq ?? 0) - (b.seq ?? 0)
         );
-        rootCauses[documentNo] = items;
+        if (items.length > 0) rootCauses[documentNo] = items;
+        if (data) investigations[documentNo] = data;
       }
     };
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
-    return NextResponse.json({ root_causes: rootCauses });
+    return NextResponse.json({ root_causes: rootCauses, investigations });
   } catch (error) {
     console.error('POST investigate/ac/root-causes error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
