@@ -19,6 +19,7 @@ import {
   CaseDrilldownFilter,
   IncidentAnalytics,
   fmtInt,
+  fmtMoney,
   fmtMoneyShort,
   fmtTrendLabel,
 } from '@/lib/incidentAnalytics';
@@ -183,6 +184,7 @@ export function Tile({
   tone,
   help,
   wide,
+  full,
   extra,
   chart,
   table,
@@ -193,6 +195,8 @@ export function Tile({
   help?: string;
   /** กว้าง 2 คอลัมน์ในมุมมองกราฟ */
   wide?: boolean;
+  /** เต็มแถวเสมอ */
+  full?: boolean;
   extra?: ReactNode;
   chart: ReactNode;
   table: ReactNode;
@@ -203,7 +207,7 @@ export function Tile({
   const [own, setOwn] = useState<{ view: View; stamp: number } | null>(null);
   const [focus, setFocus] = useState<View | null>(null);
   const view = own && own.stamp === page.stamp ? own.view : page.view;
-  const span = view === 'table' ? 'md:col-span-2 xl:col-span-4' : wide ? 'md:col-span-2' : '';
+  const span = view === 'table' || full ? 'md:col-span-2 xl:col-span-4' : wide ? 'md:col-span-2' : '';
 
   useEffect(() => {
     if (!focus) return;
@@ -789,6 +793,163 @@ export function CausesTile({ data, onDrill }: { data: IncidentAnalytics; onDrill
         <Table
           head={['สาเหตุ', 'เคส', 'NC', 'AC', 'Crisis', 'Major', '% ของทั้งหมด', 'ค่าเสียหายจริง']}
           rows={data.causes.map((r) => [r.cause, fmtInt(r.count), fmtInt(r.nc), fmtInt(r.ac), fmtInt(r.Crisis), fmtInt(r.Major), `${r.pct.toFixed(1)}%`, fmtMoneyShort(r.actual_cost)])}
+        />
+      }
+    />
+  );
+}
+
+// ============================================================
+// 7) มูลค่าเคส Pending รายศูนย์ (Bew 17 ธ.ค. 2569)
+// ============================================================
+export function PendingValueTile({ monthly, onDrill }: { monthly: IncidentMonthly; onDrill: Drill }) {
+  const c = useChartTheme();
+  const s = useSurface();
+  const h = useH(170);
+  const rows = monthly.sites
+    .filter((r) => r.open > 0)
+    .map((r) => ({
+      name: r.site,
+      open: r.open,
+      actual: r.open_actual,
+      estimate: r.open_estimate,
+      value: r.open_actual + r.open_estimate,
+      actual_n: r.open_actual_n,
+      estimate_n: r.open_estimate_n,
+      none_n: r.open - r.open_actual_n - r.open_estimate_n,
+    }))
+    .sort((a, b) => b.value - a.value || b.open - a.open);
+  type Row = (typeof rows)[number];
+  const sum = (k: Exclude<keyof Row, 'name'>) => rows.reduce((a, r) => a + r[k], 0);
+  const [total, open] = [sum('value'), sum('open')];
+  const colors = { actual: ink('strong', c.isDark), estimate: ink('soft', c.isDark) };
+  const drill = (site: string) =>
+    onDrill(`Pending · ศูนย์ ${site}`, { siteName: site, casestatus: STATUS_RAW.pending, sort: 'cost_desc' }, undefined, 'เรียงตามค่าเสียหาย');
+
+  const summary = (
+    <div className={`flex flex-col gap-2 border-b pb-2 md:w-60 md:flex-none md:border-b-0 md:border-r md:pb-0 md:pr-3 ${s.divider}`}>
+      <div>
+        <p className={`text-[11px] font-medium ${s.muted}`}>มูลค่าเคส Pending รวม</p>
+        <p className={`text-2xl font-bold leading-tight tabular-nums ${s.heading}`}>
+          {fmtMoney(total)} <span className={`text-xs font-normal ${s.faint}`}>บาท</span>
+        </p>
+        <p className={`text-[11px] ${s.muted}`}>
+          {fmtInt(open)} เคส · {fmtInt(rows.length)} ศูนย์ · เฉลี่ย {fmtMoneyShort(open ? total / open : 0)}/เคส
+        </p>
+      </div>
+      <div className={`flex h-2 overflow-hidden rounded-full ${s.isDark ? 'bg-stone-800' : 'bg-stone-100'}`}>
+        <span style={{ width: `${total ? (sum('actual') / total) * 100 : 0}%`, background: colors.actual }} />
+        <span style={{ width: `${total ? (sum('estimate') / total) * 100 : 0}%`, background: colors.estimate }} />
+      </div>
+      <dl className="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-2 gap-y-0.5 text-[11.5px] tabular-nums">
+        {(
+          [
+            ['Actual', colors.actual, sum('actual'), sum('actual_n')],
+            ['Estimate', colors.estimate, sum('estimate'), sum('estimate_n')],
+          ] as const
+        ).map(([label, color, v, n]) => (
+          <div key={label} className="contents">
+            <dt className={`inline-flex items-center gap-1.5 ${s.muted}`}>
+              <span className="h-2 w-2 rounded-sm" style={{ background: color }} />
+              {label}
+            </dt>
+            <dd className={`text-right font-semibold ${s.heading}`}>{fmtMoneyShort(v)}</dd>
+            <dd className={`text-right ${s.faint}`}>{fmtInt(n)} เคส</dd>
+          </div>
+        ))}
+        <dt className={`col-span-2 ${s.muted}`}>ยังไม่มีมูลค่า</dt>
+        <dd className={`text-right ${sum('none_n') ? (s.isDark ? 'text-rose-400' : 'text-rose-600') : s.faint}`}>{fmtInt(sum('none_n'))} เคส</dd>
+      </dl>
+    </div>
+  );
+
+  return (
+    <Tile
+      title="มูลค่าเคส Pending รายศูนย์"
+      tone="cost"
+      full
+      help="เฉพาะเคสที่ยังเป็น Pending (รวม Completed Investigate) ในช่วงวันที่ที่เลือก · มูลค่าต่อเคสใช้ค่าเสียหายจริง (Actual) ก่อน ถ้ายังไม่มีจึงใช้ค่าประเมิน (Estimate) · ตัวเลขใต้ชื่อศูนย์ = จำนวนเคส Pending · กดแท่งเพื่อดูรายการเคส"
+      foot={rows.length ? undefined : 'ไม่มีเคส Pending ในช่วงนี้'}
+      chart={
+        <div className="flex flex-col gap-3 md:flex-row">
+          {summary}
+          <div className="min-w-0 flex-1">
+            <Legend
+              items={[
+                { label: 'Actual (ค่าเสียหายจริง)', color: colors.actual },
+                { label: 'Estimate (ใช้เมื่อยังไม่มี Actual)', color: colors.estimate },
+              ]}
+            />
+            <div style={{ height: h }}>
+              <ResponsiveContainer>
+                <BarChart data={rows} barCategoryGap="30%" margin={{ top: 16, right: 4, left: 4, bottom: 0 }}>
+                  <CartesianGrid stroke={c.grid} strokeDasharray="2 4" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    axisLine={{ stroke: c.axis }}
+                    tickLine={false}
+                    height={34}
+                    interval={0}
+                    tick={({ x, y, index }: { x: number | string; y: number | string; index: number }) => (
+                      <g transform={`translate(${x},${y})`}>
+                        <text dy={10} textAnchor="middle" fill={c.tick} fontSize={10.5} fontWeight={600}>
+                          {rows[index]?.name}
+                        </text>
+                        <text dy={24} textAnchor="middle" fill={c.tick} fontSize={10}>
+                          {rows[index] ? `${fmtInt(rows[index].open)} เคส` : ''}
+                        </text>
+                      </g>
+                    )}
+                  />
+                  <YAxis tick={{ fill: c.tick, fontSize: 11 }} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => fmtMoneyShort(v)} />
+                  <Tooltip
+                    contentStyle={c.tooltip}
+                    cursor={{ fill: c.isDark ? 'rgba(148,163,184,.08)' : 'rgba(15,23,42,.04)' }}
+                    formatter={(v, name, item) => {
+                      const r = (item as { payload?: Row }).payload;
+                      const n = r ? (name === 'Actual' ? r.actual_n : r.estimate_n) : 0;
+                      return [`${fmtMoney(Number(v))} บาท (${fmtInt(n)} เคส)`, name];
+                    }}
+                  />
+                  {(['actual', 'estimate'] as const).map((k, i) => (
+                    <Bar
+                      key={k}
+                      dataKey={k}
+                      name={k === 'actual' ? 'Actual' : 'Estimate'}
+                      stackId="v"
+                      fill={colors[k]}
+                      radius={i === 1 ? [3, 3, 0, 0] : 0}
+                      maxBarSize={56}
+                      cursor="pointer"
+                      onClick={(d: { payload?: { name: string } }) => d.payload && drill(d.payload.name)}
+                    >
+                      {i === 1 ? (
+                        <LabelList dataKey="value" position="top" fill={c.tick} fontSize={10.5} fontWeight={600} formatter={(v: unknown) => fmtMoneyShort(Number(v))} />
+                      ) : null}
+                    </Bar>
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      }
+      table={
+        <Table
+          head={['ศูนย์', 'เคส Pending', 'ใช้ Actual (เคส)', 'ใช้ Estimate (เคส)', 'ยังไม่มีมูลค่า (เคส)', 'มูลค่า Actual', 'มูลค่า Estimate', 'มูลค่ารวม (บาท)', 'เฉลี่ย/เคส', 'สัดส่วน']}
+          rows={rows.map((r) => [
+            r.name,
+            fmtInt(r.open),
+            fmtInt(r.actual_n),
+            fmtInt(r.estimate_n),
+            fmtInt(r.none_n),
+            fmtMoney(r.actual),
+            fmtMoney(r.estimate),
+            fmtMoney(r.value),
+            fmtMoney(r.open ? r.value / r.open : 0),
+            pctText(r.value, total),
+          ])}
+          foot={['รวม', fmtInt(open), fmtInt(sum('actual_n')), fmtInt(sum('estimate_n')), fmtInt(sum('none_n')), fmtMoney(sum('actual')), fmtMoney(sum('estimate')), fmtMoney(total), fmtMoney(open ? total / open : 0), '100%']}
         />
       }
     />

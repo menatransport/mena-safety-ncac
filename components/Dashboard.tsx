@@ -21,6 +21,7 @@ import { CaseListDialog } from '@/components/ui/dashboard/analytics/CaseListDial
 import {
   AgingTile,
   CausesTile,
+  PendingValueTile,
   Drill,
   KpiGroup,
   Seg,
@@ -182,6 +183,16 @@ export const DashboardComponent = () => {
           ]),
         ]),
         'Heatmap ศูนย์×เดือน'
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.aoa_to_sheet([
+          ['ศูนย์', 'เคส Pending', 'ใช้ Actual (เคส)', 'ใช้ Estimate (เคส)', 'มูลค่า Actual', 'มูลค่า Estimate', 'มูลค่ารวม'],
+          ...monthly.sites
+            .filter((r) => r.open > 0)
+            .map((r) => [r.site, r.open, r.open_actual_n, r.open_estimate_n, r.open_actual, r.open_estimate, r.open_actual + r.open_estimate]),
+        ]),
+        'มูลค่า Pending รายศูนย์'
       );
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.sites), 'รายศูนย์');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.causes), 'สาเหตุ');
@@ -354,6 +365,7 @@ export const DashboardComponent = () => {
               <AgingTile data={data} onDrill={onDrill} />
               <SitesTile data={data} monthly={monthly} onDrill={onDrill} />
               <CausesTile data={data} onDrill={onDrill} />
+              <PendingValueTile monthly={monthly} onDrill={onDrill} />
             </div>
           </ViewCtx.Provider>
         )}

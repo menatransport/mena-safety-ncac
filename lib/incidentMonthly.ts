@@ -18,6 +18,14 @@ export const statusKey = (raw: string): StatusKey => {
   return 'pending';
 };
 
+/** มูลค่าของเคส: Actual ก่อน ไม่มีค่อยใช้ Estimate */
+export const caseValue = (c: { actual_cost: number; estimated_cost: number }) => {
+  const actual = Number(c.actual_cost) || 0;
+  if (actual > 0) return { value: actual, from: 'actual' as const };
+  const est = Number(c.estimated_cost) || 0;
+  return { value: est, from: est > 0 ? ('estimate' as const) : null };
+};
+
 /** ค่า casestatus จริงที่ใช้กรอง drill-down ของแต่ละกลุ่ม */
 export const STATUS_RAW: Record<StatusKey, string[]> = {
   completed: ['Completed'],
@@ -38,6 +46,14 @@ export interface SiteMonthRow {
   total: number;
   open: number;
   months: Record<string, { total: number; open: number }>;
+  /**
+   * มูลค่าเคส Pending ของศูนย์ (Bew 17 ธ.ค. 2569) — ใช้ Actual ก่อน ถ้าไม่มี (0) ค่อยใช้ Estimate
+   * `*_n` = จำนวนเคสที่ได้มูลค่าจากแหล่งนั้น ส่วนที่เหลือของ `open` = ไม่มีมูลค่าทั้งสองช่อง
+   */
+  open_actual: number;
+  open_estimate: number;
+  open_actual_n: number;
+  open_estimate_n: number;
 }
 
 export interface IncidentMonthly {

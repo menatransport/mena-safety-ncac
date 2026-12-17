@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { CaseListItem } from '@/lib/incidentAnalytics';
 import type { IncidentMonthly, MonthStatusRow, SiteMonthRow } from '@/lib/incidentMonthly';
-import { STATUS_KEYS, statusKey } from '@/lib/incidentMonthly';
+import { STATUS_KEYS, caseValue, statusKey } from '@/lib/incidentMonthly';
 
 /**
  * สถานะเคสรายเดือน + ตาราง heatmap ศูนย์ × เดือน
@@ -78,13 +78,31 @@ export async function GET(request: Request) {
         const k = statusKey(c.casestatus);
         row[k] += 1;
         const site =
-          sites.get(c.site_name) ?? { site: c.site_name, total: 0, open: 0, months: {} as SiteMonthRow['months'] };
+          sites.get(c.site_name) ??
+          ({
+            site: c.site_name,
+            total: 0,
+            open: 0,
+            months: {},
+            open_actual: 0,
+            open_estimate: 0,
+            open_actual_n: 0,
+            open_estimate_n: 0,
+          } as SiteMonthRow);
         const cell = site.months[r.key] ?? { total: 0, open: 0 };
         cell.total += 1;
         site.total += 1;
         if (k === 'pending') {
           cell.open += 1;
           site.open += 1;
+          const v = caseValue(c);
+          if (v.from === 'actual') {
+            site.open_actual += v.value;
+            site.open_actual_n += 1;
+          } else if (v.from === 'estimate') {
+            site.open_estimate += v.value;
+            site.open_estimate_n += 1;
+          }
         }
         site.months[r.key] = cell;
         sites.set(c.site_name, site);
